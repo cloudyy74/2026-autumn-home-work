@@ -3,6 +3,7 @@ package company.vk.edu.distrib.compute.cloudyy74.kv;
 import company.vk.edu.distrib.compute.Dao;
 
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +18,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class Cloudyy74PersistentDao implements Dao<byte[]> {
     private static final int MIN_OPERATION_PARTS = 2;
     private static final int UPSERT_OPERATION_PARTS = 3;
+    private static final byte LINE_FEED = '\n';
 
     private final Map<String, byte[]> storage = new ConcurrentHashMap<>();
     private final Lock writeLock = new ReentrantLock();
@@ -107,12 +109,32 @@ public class Cloudyy74PersistentDao implements Dao<byte[]> {
             return;
         }
 
+        long size = Files.size(logFile);
+        long completeSize = completeLogSize(size);
+        if (completeSize < size) {
+            try (var channel = Files.newByteChannel(logFile, StandardOpenOption.WRITE)) {
+                channel.truncate(completeSize);
+            }
+        }
+
         try (var reader = Files.newBufferedReader(logFile, StandardCharsets.UTF_8)) {
             String line = reader.readLine();
             while (line != null) {
                 loadOperation(line);
                 line = reader.readLine();
             }
+        }
+    }
+
+    private long completeLogSize(long size) throws IOException {
+        try (var file = new RandomAccessFile(logFile.toFile(), "r")) {
+            for (long end = size; end > 0; end--) {
+                file.seek(end - 1);
+                if (file.readByte() == LINE_FEED) {
+                    return end;
+                }
+            }
+            return 0;
         }
     }
 
